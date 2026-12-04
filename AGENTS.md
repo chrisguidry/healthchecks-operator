@@ -1,46 +1,79 @@
 # Working on healthchecks-operator
 
-This repository holds the `ClusterProject` and `Check` resources and the
-operator that turns them into checks on a Healthchecks instance.
-`plans/00-design.md` is the design and the source of each fact it depends
-on. Later plans are numbered after it.
+`README.md` says what healthchecks-operator is and how to install it,
+`skills/` says how to use it, and `plans/00-design.md` is the design.
+This file is how to work on the code.
 
-`make test` runs every check CI runs.
+Plans are in `plans/`. Read `plans/README.md` before you add, build, or
+close one.
+
+## Commands
+
+```sh
+make test              # gofmt, a check for packages with no test file, go vet, go test -race, and the coverage gate
+make coverage-report   # coverage.html from the gate's profile
+make e2e               # the operator in a k3s cluster in Docker, against the official Healthchecks image
+prek run --all-files   # the pre-commit hooks: make test-go, go mod tidy -diff, shellcheck, and file checks
+claude plugin validate .
+docker buildx bake --load   # the release image, built locally
+```
+
+`make test` runs every check CI runs. The tests run against fake
+Kubernetes and Healthchecks API servers built on `httptest`, so they
+need no cluster. `make e2e` takes about two minutes and needs only
+Docker and `kubectl`; it is not part of `make test`, and CI runs it as
+its own job. The Makefile says why the coverage gate pins a Go
+toolchain, and `.testcoverage.yml` holds the floor.
 
 ## Layout
 
-The operator is one flat `package main`, with files grouped by prefix:
+The operator is one flat `package main`, with files grouped by prefix.
+The parts are the ones `plans/00-design.md` names:
 
-- `kube_*.go`: the Kubernetes API client, written against the HTTP API
-  with no client-go.
-- `api_*.go`: the Go types that mirror the CRDs in `deploy/*-crd.yaml`.
-  The YAML is written by hand, and the `api_*_test.go` files check it.
-- `reconcile*.go`, `project*.go`, `check*.go`, `heartbeat.go`: the
-  reconcile loop.
-- `probe*.go`: the probes. A probe returns a pass or a failure with a
+- The resources: `api_*.go`, the Go types that mirror the CRDs in
+  `deploy/*-crd.yaml`. The YAML is written by hand, and the
+  `api_*_test.go` files check it.
+- The control loop: `reconcile*.go`, `project*.go`, `check*.go`, and
+  `events*.go`, with the Kubernetes API client in `kube_*.go`, written
+  against the HTTP API with no client-go.
+- The probes: `probe*.go`. A probe returns a pass or a failure with a
   reason, and it never calls Healthchecks.
+- The Healthchecks client: `healthchecks/`, the API client and the ping
+  sender, with a fake Healthchecks server for tests in
+  `healthchecks/healthcheckstest/`.
+- Holds: `hold*.go` and `check_hold.go`.
+- The heartbeat: `heartbeat.go`.
+- Leader election: `leader.go`.
 
-`healthchecks/` is the Healthchecks API client and the ping sender, and
-`healthchecks/healthcheckstest/` is a fake Healthchecks server for tests.
+Other directories:
 
-`skills/` holds the Agent Skills, written by hand from the README and the
-code. `.claude-plugin/` makes the repository a plugin marketplace for Claude
-Code and Codex, and `plugin.json` is the portable manifest Codex prefers
-(https://developers.openai.com/codex/plugins/build). A change that alters a
-field, a reason, a default, or a command the README states changes the skill
-that states it in the same commit. Run `claude plugin validate .` after a
-change to the manifests.
+- `deploy/` is the kustomize base, `deploy/monitoring/` is a `Component`
+  with a `PodMonitor`, and `deploy/examples/` holds example objects that
+  the tests load.
+- `e2e/` is the end-to-end test that `make e2e` runs.
+- `skills/` holds the Agent Skills, written by hand from the code.
+  `.claude-plugin/` makes the repository a plugin marketplace for Claude
+  Code and Codex, and `plugin.json` is the portable manifest Codex
+  prefers (https://developers.openai.com/codex/plugins/build). Run
+  `claude plugin validate .` after a change to the manifests.
 
-## Tests
+## Conventions
 
-Tests run against fakes of the real servers: `kube_server_test.go` for the
-Kubernetes API, and `healthcheckstest` for Healthchecks. Use them, and
-`httptest` servers for probe targets. Do not add mocks.
+- A change that alters a field, a reason, a default, or a command that a
+  skill states changes that skill in the same commit.
+- Tests run against fakes of the real servers: `kube_server_test.go`
+  for the Kubernetes API, and `healthcheckstest` for Healthchecks. Use
+  them, and `httptest` servers for probe targets. Do not add mocks.
+- This repository is public. Use example.com and example.net in examples
+  and tests, and keep the names of real hosts and services out of it.
 
-## Privacy
+## How work lands
 
-This repository is public. Use example.com and example.net in examples and
-tests, and keep the names of real hosts and services out of it.
+Work lands on `main` with a linear history. The repository's ruleset
+requires the CI job "All checks passed" on `main`, and lets the
+repository's admins push straight to `main`. Dependabot's pull requests
+for patch and minor updates merge on their own, by squash, once that job
+passes; a major update waits for a person.
 
 ## Releases
 
@@ -56,7 +89,9 @@ under `:latest`, with provenance and an SBOM. `docker-bake.hcl` holds the
 platforms, the tags, and the OCI labels and annotations of the image, so
 `docker buildx bake --load` on a workstation builds the same image. A
 change to a label or an annotation goes in that file, not in the
-Dockerfile.
+Dockerfile. Each version also publishes `deploy/` as the OCI artifact
+`ghcr.io/chrisguidry/healthchecks-operator-deploy`, with the image set to
+that version.
 
 A push to `main` is a development build, versioned from the most recent
 release tag plus a suffix: `2026.09.27-001-dev-003-abcdef01` is three

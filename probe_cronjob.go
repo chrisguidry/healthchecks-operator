@@ -117,7 +117,8 @@ func failureBody(j batchJob, failed jobCondition) string {
 }
 
 // cronMacros translates the schedule macros cronsim rejects into the
-// five-field form it accepts, following the table in plans/00-design.md.
+// five-field form it accepts, following the table in
+// plans/completed/03-the-cronjob-probe.md.
 var cronMacros = map[string]string{
 	"@yearly":   "0 0 1 1 *",
 	"@annually": "0 0 1 1 *",
@@ -153,7 +154,8 @@ func translateSchedule(schedule string) string {
 }
 
 // healthchecksPeriod translates a CronJob's schedule and time zone into
-// the Healthchecks schedule, following the table in plans/00-design.md.
+// the Healthchecks schedule, following the table in
+// plans/completed/03-the-cronjob-probe.md.
 // An absent time zone is UTC, which is what the CronJob controller uses.
 func healthchecksPeriod(c batchCronJob) healthchecks.Period {
 	tz := "UTC"

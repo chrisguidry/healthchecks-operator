@@ -3,7 +3,7 @@ name: adopt-an-existing-check
 description: "Take over a check that already exists in Healthchecks, made by hand or by Terraform, so it keeps its ping URL and its history: set spec.slug and spec.displayName on a Check, tell Terraform to forget the check without deleting it, and confirm the takeover. Use when moving checks from Terraform's healthchecksio provider or from the web UI onto the operator, or when a workload already pings a URL that must not change."
 ---
 
-This skill follows the README at https://github.com/chrisguidry/healthchecks-operator#take-over-an-existing-check. Before the first command, run `kubectl config current-context` and confirm that it names the cluster the person means.
+Before the first command, run `kubectl config current-context` and confirm that it names the cluster the person means.
 
 # Adopt an existing check
 
@@ -14,7 +14,7 @@ created and nothing is deleted.
 
 ## Find the check's slug
 
-In the Healthchecks web UI, open the check and read its slug and its
+In the [Healthchecks](https://healthchecks.io/) web UI, open the check and read its slug and its
 name. The slug is also the last part of the check's slug-based ping URL,
 `<ping endpoint>/<ping key>/<slug>`, and the `slug` field of the check
 in `GET /api/v3/checks/`. A check with no slug cannot be found by slug:
@@ -67,21 +67,21 @@ probe's interval.
 
 When a workload already pings the check's URL, use a `ping` `Check`
 with the same slug. The ping URL stays the same, so the workload keeps
-working. To have the operator write the URL into a ConfigMap that
+working. To have the operator write the URL into a `ConfigMap` that
 already exists, name it in `ping.configMap`. The operator takes it
 over: it writes its key, adds the label
 `app.kubernetes.io/managed-by: healthchecks-operator`, and adds an
-owner reference to the `Check`, so the ConfigMap is deleted when the
-`Check` is. A ConfigMap that another `Check` already holds is not taken
+owner reference to the `Check`, so the `ConfigMap` is deleted when the
+`Check` is. A `ConfigMap` that another `Check` already holds is not taken
 over, and `Ready` is `False` with the reason `ConfigMapConflict`. A
-ConfigMap that some other object controls, such as a Helm release or
+`ConfigMap` that some other object controls, such as a [Helm](https://helm.sh/) release or
 another operator, cannot be taken over either: `Ready` is `False` with
 the reason `ConfigMapFailed` and the API server's error. Name a
-ConfigMap of its own for the operator.
+`ConfigMap` of its own for the operator.
 
 ## Tell Terraform to forget it
 
-If Terraform made the check with the `healthchecksio` provider, remove
+If [Terraform](https://www.terraform.io/) made the check with the [`healthchecksio` provider](https://registry.terraform.io/providers/kristofferahl/healthchecksio/latest), remove
 the resource with a `removed` block, which needs Terraform 1.7 or
 later, before or after you apply the `Check`, so Terraform forgets the check without deleting it:
 
@@ -95,7 +95,7 @@ removed {
 ```
 
 Run `terraform plan` and confirm it says the check will be removed from
-state and not destroyed. Do the same for a ConfigMap that Terraform
+state and not destroyed. Do the same for a `ConfigMap` that Terraform
 wrote with the URL. Deleting the resource from the Terraform code
 without a `removed` block destroys the check, and the operator then
 creates a new one with a new ping URL.
@@ -110,7 +110,7 @@ kubectl -n example get check website -o jsonpath='{.status.slug} {.status.uuid} 
 address in the web UI. `status.pingURL` is the check's UUID-based ping
 URL, `<ping endpoint>/<uuid>`, not the slug-based URL; both keep
 working, so a workload that pings either one needs no change. A `ping`
-`Check` writes the UUID-based URL into its ConfigMap. In the web UI, the
+`Check` writes the UUID-based URL into its `ConfigMap`. In the web UI, the
 check keeps its earlier log entries, and a new one appears when the
 first probe runs.
 

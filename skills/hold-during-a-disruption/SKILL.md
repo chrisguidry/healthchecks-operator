@@ -3,7 +3,7 @@ name: hold-during-a-disruption
 description: "Pause every check in a ClusterProject while a condition on another Kubernetes object matches, such as a rollout that reboots each node, and resume them when it stops: write spec.hold, grant the operator read access to the object, and read the Holding condition. Use when planned work fails checks on purpose and should not notify, or when checks stay paused or resume as down after a hold."
 ---
 
-This skill follows the README at https://github.com/chrisguidry/healthchecks-operator#hold-checks-during-a-disruption. Before the first command, run `kubectl config current-context` and confirm that it names the cluster the person means.
+Before the first command, run `kubectl config current-context` and confirm that it names the cluster the person means.
 
 # Hold checks during a disruption
 
@@ -22,7 +22,7 @@ kubectl get <resource> <name> [-n <namespace>] -o jsonpath='{range .status.condi
 ```
 
 Name the `reason` when the status alone does not say the work is under
-way. A Deployment keeps `Progressing` at `True` after its rollout
+way. A `Deployment` keeps `Progressing` at `True` after its rollout
 finishes, with the reason `NewReplicaSetAvailable`, so a hold on
 `Progressing=True` with no reason would match for good. An absent
 `reason` matches any reason.
@@ -104,6 +104,10 @@ started; while it is `False`, when the hold last ended or failed.
 | `False`, `TargetUnreadable` | The operator cannot read the object, usually for want of the RBAC above. Nothing is paused. |
 | `False`, `InvalidHold` | `maxDuration` does not parse. |
 
+An operator that restarts keeps the `Holding` condition as it stood
+until it reads the object again, so the restart neither releases a hold
+nor starts its `maxDuration` again.
+
 A hold that cannot read its object pauses nothing, so test it before the
 work starts: the condition should read `NotMatched`, not
 `TargetUnreadable` or `TargetNotFound`.
@@ -112,20 +116,27 @@ work starts: the condition should read `NotMatched`, not
 
 While the hold matches, the operator pauses each check in the project
 that is not already down or paused, and sets `manual_resume` on it
-first. Healthchecks records every ping as ignored and sends no alert.
+first. [Healthchecks](https://healthchecks.io/) records every ping as ignored and sends no alert.
 Probes go on during the hold.
 
 When the hold ends, the operator clears `manual_resume` and resumes each
-paused check:
+paused check with a ping. A success resumes the check with no
+notification, and a failure makes it down, which notifies:
 
 - An `http`, `tls`, `tcp`, or `dns` check runs its probe at once. The
   first pass from a probe that started after the hold resumes it
-  quietly. A failure goes to `/log` and the check stays paused, because
-  the restarted workloads may still be starting. If no probe passes
-  within the check's interval plus its `grace`, the next failure goes
-  to `/fail` and the check goes down, which notifies.
-- A `cronJob` check gets its latest Job's result.
-- A `ping` check gets a success, and its timer starts again.
+  quietly. A probe from inside the hold does not count, because it
+  often ran while the thing it watches was still coming back. A failure
+  goes to `/log` and the check stays paused, because the restarted
+  workloads may still be starting. If no probe passes within the
+  check's interval plus its `grace`, the next failure goes to `/fail`
+  and the check goes down, which notifies, as it would have with no
+  hold. An operator that restarts during that wait starts it again.
+- A `cronJob` check gets its latest `Job`'s result.
+- A `ping` check gets a success, because its workload pings it. Its
+  timer starts again, so a
+  workload that stopped during the hold makes it down at its next
+  deadline.
 
 A check that stays paused after a hold has not passed a probe yet; read
 its `Passing` condition for the reason. The hold neither pauses nor

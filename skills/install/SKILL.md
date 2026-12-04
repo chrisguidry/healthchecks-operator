@@ -3,7 +3,7 @@ name: install
 description: "Install healthchecks-operator from its kustomize base, pin it to a release, give it a heartbeat check, and watch a leader take the Lease. Use when a cluster has no ClusterProject or Check resources yet, when upgrading the operator or running a development build, or when removing it."
 ---
 
-This skill follows the README at https://github.com/chrisguidry/healthchecks-operator#install. Before the first command, run `kubectl config current-context` and confirm that it names the cluster the person means.
+Before the first command, run `kubectl config current-context` and confirm that it names the cluster the person means.
 
 # Install the operator
 
@@ -57,12 +57,42 @@ images:
     newTag: <version>
 ```
 
-With Flux, point an `OCIRepository` at
+With [Flux](https://fluxcd.io/), point an `OCIRepository` at
 `oci://ghcr.io/chrisguidry/healthchecks-operator-deploy` at the release's
 tag, and a `Kustomization` at `./` with no `images` entry: each version
-publishes `deploy/` there with the image already set to that version, so
-the manifests and the image arrive in one revision. The README's Install
-section has the full pair. The artifacts start at release 2026.11.04-001.
+publishes `deploy/` there after its image, with the image already set to
+that version, so the manifests and the image arrive in one revision. The
+artifacts start at release 2026.11.04-001:
+
+```yaml
+apiVersion: source.toolkit.fluxcd.io/v1
+kind: OCIRepository
+metadata:
+  name: healthchecks-operator
+spec:
+  interval: 12h
+  url: oci://ghcr.io/chrisguidry/healthchecks-operator-deploy
+  ref:
+    tag: 2026.11.04-001
+---
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata:
+  name: healthchecks-operator
+spec:
+  interval: 1h
+  prune: true
+  sourceRef:
+    kind: OCIRepository
+    name: healthchecks-operator
+  path: ./
+```
+
+A Flux `Kustomization` that takes the base from a git tag and sets the
+image in `images` can apply a new image with the old base: the image
+changes the moment the `Kustomization` does, and the base only when the
+source fetches the new tag. A release that needs a manifest change then
+fails to start. The OCI artifact avoids that.
 
 For a one-time install from a checkout of the tag:
 
@@ -91,7 +121,7 @@ The operator does nothing until a `ClusterProject` exists. The
 ## Metrics
 
 The pods serve Prometheus metrics on port 9200, named `metrics`. If the
-cluster runs the Prometheus Operator, add the PodMonitor component:
+cluster runs the [Prometheus Operator](https://prometheus-operator.dev/), add the `PodMonitor` component:
 
 ```yaml
 components:
@@ -123,7 +153,7 @@ patches:
 ```
 
 The operator creates that check and pings it every minute while its
-reconcile loop runs. Put it in a project on a different Healthchecks
+reconcile loop runs. Put it in a project on a different [Healthchecks](https://healthchecks.io/)
 instance from the one the cluster runs, so it still alerts when that
 cluster is down. A hold never pauses the heartbeat.
 
@@ -132,7 +162,7 @@ cluster is down. A hold never pauses the heartbeat.
 Every push to `main` publishes an image versioned from the latest
 release plus a suffix, such as `2026.09.27-001-dev-003-abcdef01`. It
 never moves `:latest`. Pin the base to the full commit sha and the
-image to that version; the build's step summary in GitHub Actions
+image to that version; the build's step summary in [GitHub Actions](https://github.com/features/actions)
 prints both lines.
 
 ## Remove the operator
