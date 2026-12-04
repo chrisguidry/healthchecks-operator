@@ -7,11 +7,12 @@ Before the first command, run `kubectl config current-context` and confirm that 
 
 # Declare a check
 
-A `Check` is one check in [Healthchecks](https://healthchecks.io/) and the probe that feeds it. Put
-it in the namespace of the workload it watches. It names a
-`ClusterProject` that is `Ready` (the `connect-a-project` skill) and
-exactly one probe block. The operator sets the check's period in
-Healthchecks from the probe, so it is never written twice.
+A `Check` is one check in [Healthchecks](https://healthchecks.io/) and
+the probe that feeds it. Put it in the namespace of the workload it
+watches. It names a `ClusterProject` that is `Ready` (see the
+`connect-a-project` skill) and exactly one probe block. The operator
+sets the check's period in Healthchecks from the probe, so you never
+write the period twice.
 
 ## Choose the probe
 
@@ -48,19 +49,15 @@ spec:
   http: ...
 ```
 
-`grace` is how long a failure may last before anyone hears about it,
-and it is `1h` when absent, the web UI's default. A
-failed probe goes to the check's `/log`, which records the reason and
-leaves the check up. The check goes down only when no probe passes
-within its interval plus `grace`, so a failure the next probe recovers
-from never notifies. A check's very first result goes to `/fail`
-instead, so a new check that fails from the start goes down at once.
+`grace` is how long a failure may last before anyone hears about it.
+When it is absent, it is `1h`, the web UI's default. The check goes
+down when no probe passes within its interval plus `grace`.
 
 The slug identifies the check in Healthchecks. The operator creates or
-updates by slug, so a reinstall finds the checks it made before.
-Changing `slug` later deletes the check at the old slug, with its
-history, and makes a new one. Changing `projectRef` moves the check:
-the operator deletes it from the old project before it creates it in
+updates by slug, so a reinstall finds the checks it made before. When
+you change `slug`, the operator deletes the check at the old slug, with
+its history, and makes a new one. When you change `projectRef`, the
+operator deletes the check from the old project before it creates it in
 the new one.
 
 Deleting a `Check` deletes its check in Healthchecks, with its history.
@@ -89,22 +86,26 @@ Deleting a `Check` deletes its check in Healthchecks, with its history.
           bodyContains: "Welcome"
 ```
 
-Requests do not follow redirects, so a redirect is something to expect.
-`followRedirects: true` follows them and checks the last response. A
-header takes `value` or `valueFrom`, which reads a `Secret` in the
-`Check`'s namespace. `tlsVerify: false` skips certificate verification.
-`name` labels a request in the failure reason in place of its URL. The
-operator sends every request even when one fails, and the check passes
-only when all of them get the status, the headers, and the body text
-they expect. The failure reason names every request that failed and
-every expectation it missed. The check's timeout in Healthchecks is
+Requests do not follow redirects, so you expect a redirect like any
+other status. `followRedirects: true` follows them and checks the last
+response.
+
+- A header takes `value`, or `valueFrom` to read a `Secret` in the
+  `Check`'s namespace.
+- `tlsVerify: false` skips certificate verification.
+- `name` labels the request in the failure reason in place of its URL.
+
+The operator sends every request even when one fails. The check passes
+only when every request gets the status, headers, and body text it
+expects. The failure reason names every request that failed and every
+expectation it missed. The check's timeout in Healthchecks is
 `interval`.
 
 A followed redirect keeps a `Host` header only when its `Location` is
-relative, sends none of the request's headers to another host, and is
-never followed from https to http. Cookies set along the way come back
-on the next hop, for a sign-in page that sets a cookie and redirects
-back.
+relative. The probe sends none of the request's headers to another
+host, and it never follows a redirect from https to http. When a
+response sets a cookie, the next request sends it back, so a sign-in
+page that sets a cookie and redirects back works.
 
 ## tls
 
@@ -115,7 +116,7 @@ back.
     minRemaining: 336h
 ```
 
-Fails when the certificate does not verify, or when less than
+The check fails when the certificate does not verify, or when less than
 `minRemaining` is left before it expires.
 
 ## tcp
@@ -135,14 +136,15 @@ Fails when the certificate does not verify, or when less than
           closed: true
 ```
 
-With no expectation, the port must accept. `bannerContains` reads the
-first bytes the server sends, for protocols where the server speaks
-first, such as SSH or SMTP. `closed: true` passes when the port
-refuses or does not answer, and it cannot be combined with
-`bannerContains`. A host name that does not resolve fails either way,
-because it says nothing about the port. Like an `http` check, a `tcp`
-check opens every connection even when one fails, and its reason names
-every connection that failed.
+With no expectation, the port must accept the connection.
+`bannerContains` reads the first bytes the server sends, for a protocol
+where the server speaks first, such as SSH or SMTP. `closed: true`
+passes when the port refuses or does not answer. You cannot combine it
+with `bannerContains`.
+
+A host name that does not resolve fails, even with `closed: true`,
+because it says nothing about the port. The probe opens every connection even when one
+fails, and the reason names every connection that failed.
 
 ## dns
 
@@ -166,16 +168,18 @@ every connection that failed.
 ```
 
 The probe asks the server exactly what is written, with no search
-domains and no hosts file, so the check sees what that server answers. `type` is `A` (the default), `AAAA`, `CNAME`,
-`NS`, `PTR`, or `TXT`; a `PTR` lookup takes an address, the way
-`dig -x` does. With no
-expectation, the answer must hold at least one record of the type. `answers` is
-the exact set, in any order. Addresses match in any spelling, names
-match in any case, with or without the final dot, and a `TXT` record's
-strings are joined. A failure names the response code, such as
-`NXDOMAIN`, or the records that are missing and unexpected. The probe
-asks over UDP up to three times, and asks again over TCP when the
-answer is truncated.
+domains and no hosts file. `type` is `A` by default, or `AAAA`,
+`CNAME`, `NS`, `PTR`, or `TXT`. A `PTR` lookup takes an address, the
+way `dig -x` does.
+
+With no expectation, the answer must have at least one record of the
+type. `answers` is the exact set, in any order. Addresses match in any
+spelling, and names match in any case, with or without the final dot.
+A `TXT` record's strings are joined.
+
+A failure names the response code, such as `NXDOMAIN`, or the records
+that are missing and unexpected. The probe asks over UDP up to three
+times. It asks again over TCP when the answer is truncated.
 
 ## cronJob
 
@@ -184,15 +188,16 @@ answer is truncated.
     name: database-backup
 ```
 
-The `CronJob` is in the `Check`'s namespace and does not change. The
-operator pings `/start` when a `Job` starts, and success or `/fail` when
-the `Job` finishes, so Healthchecks records how long each run takes. The
-check's schedule and time zone in Healthchecks are copied from it, with
-the translation in "Cron schedules" below. Keep
-its `successfulJobsHistoryLimit` and `failedJobsHistoryLimit` at 1 or
-more: the operator reads the finished `Job`s to report a run that ended
-while it was not running, and `Ready` is `False` with the reason
-`CronJobHistory` when a limit is 0.
+The `CronJob` must be in the `Check`'s namespace, and the operator does
+not change it. The operator pings `/start` when a `Job` starts, and
+success or `/fail` when the `Job` finishes, so Healthchecks records how
+long each run takes. The check's schedule and time zone in Healthchecks
+come from the `CronJob`, translated as "Cron schedules" below shows.
+
+Keep the `CronJob`'s `successfulJobsHistoryLimit` and
+`failedJobsHistoryLimit` at 1 or more. The operator reads the finished
+`Job`s to report a run that ended while the operator was not running.
+When a limit is 0, `Ready` is `False` with the reason `CronJobHistory`.
 
 ## ping
 
@@ -206,17 +211,22 @@ while it was not running, and `Ready` is `False` with the reason
     timeZone: America/New_York
 ```
 
-Use a `ping` check for a workload that pings Healthchecks itself: a
-`Deployment` that pings after its own backup, a script that sends `/start`
-and `/fail` with a log as the body, or an application whose settings
-take a ping URL. The operator creates the check and writes its ping URL
-into the `ConfigMap`. It sends no ping and runs no probe.
+Use a `ping` check for a workload that pings Healthchecks itself, such
+as a `Deployment` that pings after its own backup, a script that sends
+`/start` and `/fail` with a log as the body, or an application whose
+settings take a ping URL. The operator creates the
+check and writes its ping URL into the `ConfigMap`. It sends no ping and
+runs no probe.
 
-Set exactly one of `schedule`, a cron expression, and `timeout`, a
-duration of at least `1m` that becomes the check's timeout. `schedule`
-becomes the check's schedule in Healthchecks, with the same translation
-that a `CronJob`'s schedule gets. `timeZone` goes only with `schedule`,
-and is UTC when absent. The workload reads the URL from the `ConfigMap`:
+Set exactly one of `schedule` or `timeout`:
+
+- `schedule` is a cron expression. It becomes the check's schedule in
+  Healthchecks, translated the same way as a `CronJob`'s schedule.
+  `timeZone` goes only with `schedule`, and is UTC when absent.
+- `timeout` is a duration of at least `1m`, and it becomes the check's
+  timeout.
+
+The workload reads the URL from the `ConfigMap`:
 
 ```yaml
 apiVersion: batch/v1
@@ -237,43 +247,49 @@ spec:
                 name: database-backup-healthcheck
 ```
 
-Without `configMap`, the operator writes nothing, and you read the URL
-with
-`kubectl -n <namespace> get check <name> -o jsonpath='{.status.pingURL}'`.
+Without `configMap`, the operator writes nothing. Read the URL from the
+`Check`:
 
-The `ConfigMap` is in the `Check`'s namespace. The operator writes it with
-server-side apply, labels it
-`app.kubernetes.io/managed-by: healthchecks-operator`, and gives it an
-owner reference to the `Check`, so it is deleted when the `Check` is
-deleted. A `ConfigMap` that already exists, for example one that [Terraform](https://www.terraform.io/)
-wrote, is taken over the same way; the `adopt-an-existing-check` skill
-covers keeping its ping URL.
+```sh
+kubectl -n <namespace> get check <name> -o jsonpath='{.status.pingURL}'
+```
 
-- **Renaming the `ConfigMap`.** When `configMap` names another `ConfigMap`,
-  or none, the operator writes the new one first, then deletes the one
-  it wrote before. If that one holds keys the operator did not write,
-  the operator removes only its key, its label, and its owner reference.
-- **Sharing a `ConfigMap`.** A `ConfigMap` that another object controls is
-  not written: the `Check` is not `Ready`, and the message names that
-  object. So two `Check`s cannot share one `ConfigMap`.
-- **Deleting the `Check`.** Deleting a `ping` `Check` deletes its check in
-  Healthchecks and its `ConfigMap`, through the `ConfigMap`'s owner
-  reference, even when the `ConfigMap` holds keys other writers set.
+The operator writes the `ConfigMap` in the `Check`'s namespace with
+server-side apply. It labels it
+`app.kubernetes.io/managed-by: healthchecks-operator` and gives it an
+owner reference to the `Check`, so deleting the `Check` deletes it. The
+operator takes over a `ConfigMap` that already exists the same way, for
+example one that [Terraform](https://www.terraform.io/) wrote. To keep
+that `ConfigMap`'s ping URL, see the `adopt-an-existing-check` skill.
+
+- **Renaming the `ConfigMap`.** When `configMap` names another
+  `ConfigMap`, or none, the operator writes the new one first, then
+  deletes the one it wrote before. When the old one has keys the
+  operator did not write, the operator removes only its own key, label,
+  and owner reference.
+- **Sharing a `ConfigMap`.** The operator does not write a `ConfigMap`
+  that another object controls. The `Check` is not `Ready`, and the
+  message names that object. So two `Check`s cannot share one
+  `ConfigMap`.
+- **Deleting the `Check`.** Deleting a `ping` `Check` deletes its check
+  in Healthchecks. It also deletes its `ConfigMap` through the owner
+  reference, even when the `ConfigMap` has keys that other writers set.
 - **Recreating the `Check`.** A `Check` made again under the same name
   creates a new check with a new ping URL. Pods that are already running
-  keep the old URL, and their pings go nowhere. A new pod that reads the
-  `ConfigMap` does not start until the operator writes the new `ConfigMap`.
-  To change a `ping` `Check`, edit it in place.
+  keep the old URL, and their pings go nowhere. Deleting the old `Check`
+  deleted its `ConfigMap`, so a new pod that reads the `ConfigMap`
+  cannot start until the operator writes the new one. To change a
+  `ping` `Check`, edit it in place.
 
-The operator does not see the workload's pings, so a `ping` check has no
-`Passing` condition. Healthchecks shows whether the check is up.
+The operator does not see the workload's pings, so a `ping` check has
+no `Passing` condition. Healthchecks shows whether the check is up.
 
 ## Cron schedules
 
-Healthchecks parses cron with [cronsim](https://github.com/cuu508/cronsim),
-which rejects every `@` macro and the `?` wildcard that a `CronJob`
-accepts. Before it copies a `CronJob`'s schedule or a `ping` check's
-`schedule`, the operator translates them:
+Healthchecks parses cron with [cronsim](https://github.com/cuu508/cronsim).
+It rejects every `@` macro and the `?` wildcard, which a `CronJob`
+accepts. The operator translates them before it copies a `CronJob`'s
+schedule or a `ping` check's `schedule`:
 
 | `CronJob` | Healthchecks |
 | --- | --- |
@@ -284,20 +300,23 @@ accepts. Before it copies a `CronJob`'s schedule or a `ping` check's
 | `@hourly` | `0 * * * *` |
 | `?` in a day field | `*` |
 
-If Healthchecks rejects a schedule after translation, `Ready` is `False`,
-and the message is the text Healthchecks returned.
+When Healthchecks rejects a schedule after translation, `Ready` is
+`False`, and the message is the text that Healthchecks returned.
 
 ## When a probe fails
 
-A failed probe goes to the check's `/log`, and the check goes down only
-when no probe passes within its interval plus `grace`. A `Check`'s first
-result goes to `/fail` instead, and takes the check down at once:
-Healthchecks does not time a check that has never had a success, so a
-log would leave a new check that fails from the start in its `new` state
-for good.
+The operator pings the check's `/log` endpoint with a failed probe's
+reason. Healthchecks records the reason and leaves the check up. The
+check goes down only when no probe passes within its interval plus
+`grace`, so a failure that the next probe recovers from never notifies.
 
-Either way, the reason is the ping's body. Healthchecks shows it in the
-check's log:
+A new `Check` is different. When its first result is a failure, the
+operator pings `/fail`, and the check goes down at once. Healthchecks
+does not time a check that has never had a success, so a `/log` ping
+would leave the check in its `new` state for good.
+
+Either way, the reason is the ping's body, and Healthchecks shows it in
+the check's log:
 
 ```
 https://proxy.example.net/: status 502, want 200
@@ -308,8 +327,8 @@ backup-29842019: BackoffLimitExceeded: Job has reached the specified backoff lim
 ```
 
 When more than one request fails, the reason starts with a count and
-gives each failed request a line of its own. One request that misses
-several expectations lists them all:
+gives each failed request its own line. A request that misses several
+expectations lists them all:
 
 ```
 2 of 3 requests failed
@@ -317,8 +336,9 @@ https://example.com/: status 500, want 200; body does not contain "Welcome"
 the site through the proxy: status 502, want 200; body does not contain "Welcome"
 ```
 
-The same reason is the message of the `Check`'s `Passing` condition. For
-a `cronJob` check, `Passing` follows the last run the operator reported.
+The same reason is the message of the `Check`'s `Passing` condition.
+For a `cronJob` check, `Passing` follows the last run that the operator
+reported.
 
 ## Confirm it works
 
@@ -326,9 +346,8 @@ a `cronJob` check, `Passing` follows the last run the operator reported.
 kubectl get checks -A -o wide
 ```
 
-The `Reason` column shows only with `-o wide`. `Ready` is `True`
-with the reason `Synced` once the check exists in
-Healthchecks; `status.slug` and `status.pingURL` name it. `Passing`
-shows the last probe's result, and its message is the failure reason
-the check's log in Healthchecks also shows. The `troubleshoot` skill
-covers a check that is not `Ready`.
+The `Reason` column shows only with `-o wide`. `Ready` is `True` with
+the reason `Synced` once the check exists in Healthchecks, and
+`status.slug` and `status.pingURL` name it. `Passing` shows the last
+probe's result, with the failure reason as its message. For a check
+that is not `Ready`, see the `troubleshoot` skill.

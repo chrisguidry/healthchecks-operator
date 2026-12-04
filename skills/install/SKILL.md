@@ -7,39 +7,41 @@ Before the first command, run `kubectl config current-context` and confirm that 
 
 # Install the operator
 
-`deploy/` in the repository is a kustomize base. It installs:
+The `deploy/` directory is a [kustomize](https://kustomize.io/) base that
+installs:
 
 - the `ClusterProject` and `Check` CRDs, in the group
   `healthchecks.guid.foo`;
 - the `healthchecks-operator` `ServiceAccount`, `ClusterRole`, and
   `ClusterRoleBinding`, and a `Role` for the leader `Lease`;
 - the `healthchecks-operator` `Deployment`, with two replicas that must
-  run on different nodes, so a cluster of one node runs one and leaves
-  the other Pending;
+  run on different nodes, so a cluster of one node leaves one replica
+  `Pending`;
 - the `healthchecks-operator` `PodDisruptionBudget`, which lets a drain
   stop one replica at a time.
 
 The base sets the namespace `healthchecks-operator` and does not create
-it. Create it yourself, or set `namespace` in your own kustomization to
-one you already run. The `ServiceAccount` and the binding's subject
-follow it. The base leaves the namespace out so that removing the
-operator never deletes a namespace other workloads share.
+it, so removing the operator never deletes a namespace that other
+workloads share. Create the namespace yourself, or set `namespace` in
+your kustomization to one you already run. The `ServiceAccount` and the
+binding's subject follow it.
 
-You need `kubectl` with cluster-admin rights, because the base creates
-CRDs and a `ClusterRole`.
+You need [`kubectl`](https://kubernetes.io/docs/reference/kubectl/) with
+`cluster-admin` rights, because the base creates CRDs and a
+`ClusterRole`.
 
 ## Pick a release
 
-Releases are calendar versions, `YYYY.MM.DD-NNN`, and each one is a git
-tag and an image tag of the same name. List them:
+A release is a calendar version, `YYYY.MM.DD-NNN`, and each one is a
+git tag and an image tag of the same name. List them:
 
 ```sh
 git ls-remote --tags https://github.com/chrisguidry/healthchecks-operator
 ```
 
 Pin the base and the image to the same version. The base names
-`ghcr.io/chrisguidry/healthchecks-operator:latest`, and an unpinned
-image moves on every release.
+`ghcr.io/chrisguidry/healthchecks-operator:latest`, and that tag moves
+on every release.
 
 ## Apply the base
 
@@ -57,12 +59,12 @@ images:
     newTag: <version>
 ```
 
-With [Flux](https://fluxcd.io/), point an `OCIRepository` at
-`oci://ghcr.io/chrisguidry/healthchecks-operator-deploy` at the release's
-tag, and a `Kustomization` at `./` with no `images` entry: each version
-publishes `deploy/` there after its image, with the image already set to
-that version, so the manifests and the image arrive in one revision. The
-artifacts start at release 2026.11.04-001:
+With [Flux](https://fluxcd.io/), install from the OCI artifact
+`oci://ghcr.io/chrisguidry/healthchecks-operator-deploy` in place of the
+git tag. Each release from `2026.11.04-001` on publishes `deploy/` there
+after its image, with the image already set to that version. Point an
+`OCIRepository` at the release's tag, and a `Kustomization` at `./` with
+no `images` entry:
 
 ```yaml
 apiVersion: source.toolkit.fluxcd.io/v1
@@ -88,11 +90,12 @@ spec:
   path: ./
 ```
 
-A Flux `Kustomization` that takes the base from a git tag and sets the
-image in `images` can apply a new image with the old base: the image
-changes the moment the `Kustomization` does, and the base only when the
-source fetches the new tag. A release that needs a manifest change then
-fails to start. The OCI artifact avoids that.
+The artifact brings the manifests and the image in one revision. A Flux
+`Kustomization` that takes the base from a git tag and sets `images`
+can apply the new image with the old base. The image changes as soon as
+the `Kustomization` does, and the base changes only when the source
+fetches the new tag. A release that needs a manifest change then fails
+to start.
 
 For a one-time install from a checkout of the tag:
 
@@ -108,20 +111,22 @@ kubectl -n healthchecks-operator rollout status deployment/healthchecks-operator
 kubectl -n healthchecks-operator get lease healthchecks-operator
 ```
 
-One replica leads and does all the work. The other waits. When the
+One replica leads and does all the work, and the other waits. When the
 leader stops for a rollout or a drain, the standby takes over in about
-three seconds. When the leader's node fails, the standby takes over about
-fifteen seconds later. The `healthchecks_leader` metric is 1 on the
-leader, and each pod's log says when it waits, leads, or loses the
+three seconds. When the leader's node fails, the standby takes over
+about fifteen seconds later. The `healthchecks_leader` metric is 1 on
+the leader, and each pod logs when it waits, leads, or loses the
 `Lease`.
 
-The operator does nothing until a `ClusterProject` exists. The
-`connect-a-project` skill is the next step.
+The operator does nothing until a `ClusterProject` exists. Next, follow
+the `connect-a-project` skill.
 
 ## Metrics
 
-The pods serve Prometheus metrics on port 9200, named `metrics`. If the
-cluster runs the [Prometheus Operator](https://prometheus-operator.dev/), add the `PodMonitor` component:
+Each pod serves [Prometheus](https://prometheus.io/) metrics on port
+9200, named `metrics`. When the cluster runs the
+[Prometheus Operator](https://prometheus-operator.dev/), add the
+`PodMonitor` component:
 
 ```yaml
 components:
@@ -130,10 +135,10 @@ components:
 
 ## Add a heartbeat
 
-When the operator stops, every check it pings goes down one grace period
-later, which looks like an outage of everything at once. A heartbeat
-check tells the two apart. Patch two environment variables onto the
-`operator` container:
+A heartbeat check tells a stopped operator apart from an outage. When
+the operator stops, every check it pings goes down one grace period
+later, as if everything failed at once. Patch two environment variables
+onto the `operator` container:
 
 - `HEARTBEAT_PROJECT`: the name of a `ClusterProject`.
 - `HEARTBEAT_SLUG`: the slug of the heartbeat check in that project.
@@ -153,33 +158,37 @@ patches:
 ```
 
 The operator creates that check and pings it every minute while its
-reconcile loop runs. Put it in a project on a different [Healthchecks](https://healthchecks.io/)
-instance from the one the cluster runs, so it still alerts when that
-cluster is down. A hold never pauses the heartbeat.
+reconcile loop runs. A hold never pauses the heartbeat. Put the check in
+a project on a [Healthchecks](https://healthchecks.io/) instance outside
+the cluster, so it still alerts when the cluster is down.
 
 ## Run a development build
 
 Every push to `main` publishes an image versioned from the latest
 release plus a suffix, such as `2026.09.27-001-dev-003-abcdef01`. It
 never moves `:latest`. Pin the base to the full commit sha and the
-image to that version; the build's step summary in [GitHub Actions](https://github.com/features/actions)
-prints both lines.
+image to that version. The build's step summary in
+[GitHub Actions](https://github.com/features/actions) prints both lines.
 
 ## Remove the operator
 
-Delete every `Check` first, while the operator runs. Each `Check` holds
-the finalizer `healthchecks.guid.foo/check`, and the operator removes it
-only after it deletes the check from Healthchecks, with its history.
-To keep the checks in Healthchecks, the operator must not run when the
-`Check`s go: remove the `Deployment`, then remove the finalizer from
-each `Check` by hand before deleting the CRDs.
+Delete every `Check` first, while the operator runs:
 
 ```sh
 kubectl delete checks --all -A
 kubectl delete -k deploy
 ```
 
-The operator creates its `Lease` itself, so the base does not hold it.
-Delete it with
-`kubectl -n healthchecks-operator delete lease healthchecks-operator`,
-or delete the namespace if nothing else runs there.
+Each `Check` has the finalizer `healthchecks.guid.foo/check`. The
+operator removes it only after it deletes the check, with its history,
+from Healthchecks. To keep the checks in Healthchecks, delete the
+`Check`s while the operator is not running: remove the `Deployment`,
+then remove the finalizer from each `Check` by hand before you delete
+the CRDs.
+
+The operator creates its `Lease` itself, so the base does not include
+it. Delete it, or delete the namespace if nothing else runs there:
+
+```sh
+kubectl -n healthchecks-operator delete lease healthchecks-operator
+```

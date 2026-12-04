@@ -7,41 +7,44 @@ Before the first command, run `kubectl config current-context` and confirm that 
 
 # Connect a Healthchecks project
 
-Every [Healthchecks](https://healthchecks.io/) API key belongs to one project, so the operator
-connects to projects, not to accounts. A `ClusterProject` is
-cluster-scoped and names one project on one Healthchecks instance:
-healthchecks.io or a self-hosted one. A `Check` in any namespace can
+A `ClusterProject` connects the operator to one project on one
+[Healthchecks](https://healthchecks.io/) instance, either healthchecks.io
+or a self-hosted one. Every Healthchecks API key belongs to one project,
+so the operator connects to projects, not to accounts. The
+`ClusterProject` is cluster-scoped, so a `Check` in any namespace can
 name it.
 
 ## Make the API key
 
 In the Healthchecks web UI, open the project's **Settings**, and create
-an API key under **API Access**. Make a read-write key. A read-only key
-cannot create checks, and it omits the fields the operator reads.
+a read-write key under **API Access**. A read-only key cannot create
+checks, and it omits fields that the operator reads.
 
-Store it in a `Secret` in the operator's namespace,
-`healthchecks-operator` by default. The operator reads the key from its
-own namespace only.
+Store the key in a `Secret` in the operator's namespace,
+`healthchecks-operator` by default. The operator reads keys from its own
+namespace only.
 
 ```sh
 kubectl -n healthchecks-operator create secret generic internal-healthchecks \
   --from-literal=api-key=<key>
 ```
 
-Do not paste the key into a manifest that goes into git. Use the
-cluster's secret tooling, such as [SOPS](https://getsops.io/) or [External Secrets](https://external-secrets.io/), to write
-the same `Secret`.
+Do not put the key in a manifest that goes into git. Write the same
+`Secret` with the cluster's secret tooling, such as
+[SOPS](https://getsops.io/) or
+[External Secrets](https://external-secrets.io/).
 
 ## Name the integrations
 
-`channels` names the integrations, such as email, [Pushover](https://pushover.net/), or [Slack](https://slack.com/),
-that every check in the project notifies. The operator finds each one
-by its name in Healthchecks, because channel IDs differ between
-instances and change when a channel is made again.
+`channels` names the integrations that every check in the project
+notifies, such as email, [Pushover](https://pushover.net/), or
+[Slack](https://slack.com/). The operator finds each one by its name,
+because channel IDs differ between instances and change when a channel
+is made again.
 
-The operator cannot create integrations: the Healthchecks API has no
-endpoint for that. Make each one in the web UI first, under the
-project's **Integrations**, and copy its name exactly.
+The Healthchecks API has no endpoint that creates an integration. Make
+each one first in the web UI, under the project's **Integrations**, and
+copy its name exactly.
 
 A `Check` may set its own `spec.channels`, which replaces the project's
 list for that check.
@@ -61,9 +64,9 @@ spec:
   channels: [Pushover]
 ```
 
-`url` is the instance's base URL, `https://healthchecks.io` for the
-hosted service. The object's name is the name every `Check` uses in its
-`projectRef`, so choose it once.
+`url` is the instance's base URL, which is `https://healthchecks.io` for
+the hosted service. Every `Check` names the object in its `projectRef`,
+so choose the name once.
 
 ## Confirm it connected
 
@@ -71,36 +74,35 @@ hosted service. The object's name is the name every `Check` uses in its
 kubectl get clusterprojects -o wide
 ```
 
-The `Reason` column shows only with `-o wide`. `Ready` is `True`
-with the reason `Connected` when the key reads and
-every channel name matched. `status.channels` lists each name with the
-ID it resolved to. Otherwise `Ready` is `False`, and the reason says
-what failed:
+The `Reason` column shows only with `-o wide`. `Ready` is `True` with
+the reason `Connected` when the key works and every channel name
+matched. `status.channels` lists each name with the ID it resolved to.
+Otherwise `Ready` is `False`, and the reason says what failed:
 
 | Reason | Meaning | Fix |
 |---|---|---|
-| `SecretUnreadable` | The `Secret` or its key is missing from the operator's namespace. | Create the `Secret` in that namespace with the key `apiKeySecret.key` names. The operator reads it again with a backoff from 5 seconds to 5 minutes, or at once after an edit to the `ClusterProject`. |
-| `HealthchecksError` | The call to list channels failed: a wrong URL, a rejected key, or an instance that does not answer. The message has the error. | Check `url`, and that the key is read-write and belongs to this project. The operator retries with a backoff from 5 seconds to 5 minutes. |
-| `ChannelNotFound` | A name in `channels` matches no integration. The message names it. | Make the integration in the web UI, or fix the name. The operator lists the channels again on its next pass, within 30 seconds. |
+| `SecretUnreadable` | The `Secret` or its key is missing from the operator's namespace. | Create the `Secret` in that namespace with the key that `apiKeySecret.key` names. The operator reads it again with a backoff from 5 seconds to 5 minutes, or at once after an edit to the `ClusterProject`. |
+| `HealthchecksError` | The call to list channels failed: a wrong URL, a rejected key, or an instance that does not answer. The message has the error. | Check `url`, and check that the key is read-write and belongs to this project. The operator retries with a backoff from 5 seconds to 5 minutes. |
+| `ChannelNotFound` | A name in `channels` matches no integration. Names match exactly, and the message names the one that failed. | Make the integration in the web UI, or fix the name. The operator lists the channels again on its next pass, within 30 seconds. |
 
-A project whose only fault is a channel name can still delete checks,
-but no `Check` that names it creates or updates its check until the
-project is `Ready`.
+A project whose only fault is a channel name can still delete checks.
+No `Check` that names it creates or updates its check until the project
+is `Ready`.
 
 ## Rotate the key
 
-Make a new key in the project's settings, write it into the same `Secret`,
-and then revoke the old key. The operator reads the `Secret` every 5
-minutes, at once when the `ClusterProject` changes, and on the next pass
-after Healthchecks refuses the old key, so revoking the old key moves
-the operator to the new one. No `Check` changes, because checks are
-found by slug, not by key.
+Make a new key in the project's settings, write it into the same
+`Secret`, and then revoke the old key. The operator reads the `Secret`
+every 5 minutes and at once when the `ClusterProject` changes. It also
+reads it on the next pass after Healthchecks refuses the old key, so
+revoking the old key moves the operator to the new one. No `Check`
+changes, because the operator finds checks by slug.
 
-A read of the `Secret` that fails for a reason that may clear, such as an
-API server that does not answer in time, keeps the key that worked, and
-the operator logs `keeping the API key that worked`. A `Secret` or a key
-that is gone makes the project `SecretUnreadable` on the next read.
+When a read of the `Secret` fails for a reason that may clear, such as
+a slow API server, the operator keeps the key that worked and logs
+`keeping the API key that worked`. When the `Secret` or its key is gone,
+the project is `SecretUnreadable` on the next read.
 
 ## Next
 
-The `declare-a-check` skill makes the first check in the project.
+Make the first check in the project with the `declare-a-check` skill.
